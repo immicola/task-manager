@@ -22,7 +22,7 @@ REST API для управления задачами и комментария�
 
 ### 1. Клонируй репозиторий
 ```bash
-git clone <repo-url>
+git clone https://github.com/immicola/task-manager.git
 cd task-manager
 ```
 
