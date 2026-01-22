@@ -53,26 +53,52 @@ npm run start:dev
 
 Приложение будет доступно на `http://localhost:3000`
 
+## Роли пользователей
+
+Система поддерживает две роли:
+
+| Роль | Может создавать задачи | Может создавать комментарии |
+|------|------------------------|---------------------------|
+| **user** | ✅ Да | ❌ Нет |
+| **author** | ✅ Да | ✅ Да |
+
 ## API Эндпоинты
 
 ### Авторизация
 
-**POST /auth/register**
+**POST /auth/register** — Регистрация (по умолчанию роль `user`)
 ```bash
 curl -X POST http://localhost:3000/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email":"user@example.com","password":"password123"}'
 ```
 
-**POST /auth/login**
+**POST /auth/register** — Регистрация как `author`
+```bash
+curl -X POST http://localhost:3000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"author@example.com","password":"password123","role":"author"}'
+```
+
+**POST /auth/login** — Логин (возвращает JWT токен)
 ```bash
 curl -X POST http://localhost:3000/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"user@example.com","password":"password123"}'
 ```
-Возвращает токен в `access_token`. Используй его для защищённых операций:
-```bash
--H "Authorization: Bearer YOUR_TOKEN"
+
+Ответ:
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "user": {
+    "id": "1c0b7069-460f-4d05-afa1-4b3f59344feb",
+    "email": "user@example.com",
+    "role": "user",
+    "created_at": "2026-01-22T01:09:11.534Z",
+    "updated_at": "2026-01-22T01:09:11.534Z"
+  }
+}
 ```
 
 ### Пользователи
@@ -81,7 +107,7 @@ curl -X POST http://localhost:3000/auth/login \
 ```bash
 curl -X POST http://localhost:3000/users \
   -H "Content-Type: application/json" \
-  -d '{"email":"newuser@example.com","password":"password123"}'
+  -d '{"email":"newuser@example.com","password":"password123","role":"author"}'
 ```
 
 **GET /users** — Получить всех пользователей
@@ -108,7 +134,7 @@ curl -X DELETE http://localhost:3000/users/:id
 
 ### Задачи
 
-**POST /tasks** — Создать задачу (требуется авторизация)
+**POST /tasks** — Создать задачу (требуется авторизация, роль: `user` или `author`)
 ```bash
 curl -X POST http://localhost:3000/tasks \
   -H "Content-Type: application/json" \
@@ -126,7 +152,7 @@ curl http://localhost:3000/tasks
 curl http://localhost:3000/tasks/50fad7d8-6f2b-4f38-ad19-cab44cc91aac
 ```
 
-**PATCH /tasks/:id** — Редактировать задачу (только создатель)
+**PATCH /tasks/:id** — Редактировать задачу (только создатель, роль: `user` или `author`)
 ```bash
 curl -X PATCH http://localhost:3000/tasks/:id \
   -H "Content-Type: application/json" \
@@ -134,7 +160,7 @@ curl -X PATCH http://localhost:3000/tasks/:id \
   -d '{"description":"Updated task description"}'
 ```
 
-**DELETE /tasks/:id** — Удалить задачу (только создатель)
+**DELETE /tasks/:id** — Удалить задачу (только создатель, роль: `user` или `author`)
 ```bash
 curl -X DELETE http://localhost:3000/tasks/:id \
   -H "Authorization: Bearer YOUR_TOKEN"
@@ -142,7 +168,7 @@ curl -X DELETE http://localhost:3000/tasks/:id \
 
 ### Комментарии
 
-**POST /comments** — Создать комментарий (требуется авторизация)
+**POST /comments** — Создать комментарий (требуется авторизация, роль: **только `author`**)
 ```bash
 curl -X POST http://localhost:3000/comments \
   -H "Content-Type: application/json" \
@@ -160,7 +186,7 @@ curl http://localhost:3000/comments?task_id=50fad7d8-6f2b-4f38-ad19-cab44cc91aac
 curl http://localhost:3000/comments/64abc66c-27f0-44d5-9754-74fc942fa25d
 ```
 
-**PATCH /comments/:id** — Редактировать комментарий (только автор)
+**PATCH /comments/:id** — Редактировать комментарий (только автор, роль: **только `author`**)
 ```bash
 curl -X PATCH http://localhost:3000/comments/:id \
   -H "Content-Type: application/json" \
@@ -168,7 +194,7 @@ curl -X PATCH http://localhost:3000/comments/:id \
   -d '{"text":"Updated comment"}'
 ```
 
-**DELETE /comments/:id** — Удалить комментарий (только автор)
+**DELETE /comments/:id** — Удалить комментарий (только автор, роль: **только `author`**)
 ```bash
 curl -X DELETE http://localhost:3000/comments/:id \
   -H "Authorization: Bearer YOUR_TOKEN"
@@ -191,7 +217,23 @@ curl -X DELETE http://localhost:3000/comments/:id \
 - Отдельная сущность Comment позволяет хранить метаданные (автор, дата создания, редактирования)
 - Соответствует бизнес-правилу: "комментарий может быть привязан только к одной задаче"
 
-### 2. Сортировка
+### 2. Роли пользователей
+
+**Реализовано:**
+- Enum `UserRole` с двумя значениями: `author` и `user`
+- Role-Based Access Control (RBAC) через `@Roles()` декоратор и `RolesGuard`
+
+**Бизнес-логика:**
+- `user` может создавать и редактировать только **задачи**
+- `author` может создавать и редактировать **задачи** и **комментарии**
+- Проверка роли происходит на уровне контроллера через `@UseGuards(AuthGuard('jwt'), RolesGuard)`
+
+**Преимущества:**
+- Разделение ответственности: авторы комментариев — это специальная роль
+- Легко расширяется (можно добавить роль `admin`)
+- Соответствует ТЗ: "комментарий может создавать только его пользователь"
+
+### 3. Сортировка
 
 **Реализовано:**
 ```typescript
@@ -204,7 +246,7 @@ order: { created_at: 'DESC' }
 
 **Почему DESC:** Обычно пользователей интересуют самые новые события
 
-### 3. Безопасность и авторизация
+### 4. Безопасность и авторизация
 
 **JWT токены:**
 - Выданы на 24 часа (`signOptions: { expiresIn: '24h' }`)
@@ -215,10 +257,9 @@ order: { created_at: 'DESC' }
 - Пароли хешируются bcrypt с солью 10 (`bcrypt.hash(password, 10)`)
 - Только создатель может редактировать/удалять свои задачи и комментарии
 - Проверка авторства в Services: `if (task.user.id !== user.id) throw new Error(...)`
+- Role-based проверка на уровне контроллера (перед попаданием в service)
 
-**Проблема в ответах API:** Пароли попадают в JSON ответ. В продакшене нужно исключить поле `password` при сериализации пользователя.
-
-### 4. Валидация данных (DTO)
+### 5. Валидация данных (DTO)
 
 **Использовано:**
 - `class-validator` для проверки входных данных
@@ -226,9 +267,10 @@ order: { created_at: 'DESC' }
 - `@Length(1, 1000)` — текст комментария/описания от 1 до 1000 символов
 - `@IsEmail()` — email должен быть валидным
 - `@MinLength(6)` — пароль минимум 6 символов
+- `@IsEnum()` — роль может быть только `author` или `user`
 - `@IsUUID()` — ID должен быть UUID
 
-### 5. Связи между сущностями
+### 6. Связи между сущностями
 
 ```
 User (1) ──← (Many) Task
@@ -243,7 +285,7 @@ Task (1) ──← (Many) Comment
 @ManyToOne(() => Task, (task) => task.comments, { onDelete: 'CASCADE' })
 ```
 
-### 6. Docker Compose
+### 7. Docker Compose
 
 Используется для локальной разработки. PostgreSQL поднимается в контейнере с:
 - Пользователь: `admin`
@@ -257,60 +299,103 @@ Task (1) ──← (Many) Comment
 
 ```
 src/
-├── auth/              # Авторизация (JWT, стратегии)
-│   ├── strategies/    # Passport стратегии
+├── auth/                    # Авторизация (JWT, стратегии, гварды)
+│   ├── strategies/
+│   │   └── jwt.strategy.ts
+│   ├── guards/
+│   │   └── roles.guard.ts
+│   ├── decorators/
+│   │   └── roles.decorator.ts
 │   ├── auth.controller.ts
 │   ├── auth.service.ts
 │   └── auth.module.ts
-├── users/             # Пользователи
+├── users/                   # Пользователи
 │   ├── entities/
+│   │   └── user.entity.ts
 │   ├── dto/
+│   │   ├── create-user.dto.ts
+│   │   └── update-user.dto.ts
 │   ├── users.controller.ts
 │   ├── users.service.ts
 │   └── users.module.ts
-├── tasks/             # Задачи
+├── tasks/                   # Задачи
 │   ├── entities/
+│   │   └── task.entity.ts
 │   ├── dto/
+│   │   ├── create-task.dto.ts
+│   │   └── update-task.dto.ts
 │   ├── tasks.controller.ts
 │   ├── tasks.service.ts
 │   └── tasks.module.ts
-├── comments/          # Комментарии
+├── comments/                # Комментарии
 │   ├── entities/
+│   │   └── comment.entity.ts
 │   ├── dto/
+│   │   ├── create-comment.dto.ts
+│   │   └── update-comment.dto.ts
 │   ├── comments.controller.ts
 │   ├── comments.service.ts
 │   └── comments.module.ts
-└── app.module.ts      # Главный модуль
+└── app.module.ts            # Главный модуль
 ```
 
 ## Примеры использования
 
-### Полный цикл
+### Полный цикл (user регистрирует и создает задачу)
 
 ```bash
-# 1. Регистрация
+# 1. Регистрация как user
 curl -X POST http://localhost:3000/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"test@example.com","password":"password123"}'
+  -d '{"email":"user@example.com","password":"password123"}'
 
 # 2. Логин (получаешь токен)
 TOKEN=$(curl -X POST http://localhost:3000/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"test@example.com","password":"password123"}' \
+  -d '{"email":"user@example.com","password":"password123"}' \
   | jq -r '.access_token')
 
-# 3. Создание задачи
+# 3. Создание задачи (user может)
 TASK_ID=$(curl -X POST http://localhost:3000/tasks \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"description":"My first task"}' \
   | jq -r '.id')
 
-# 4. Создание комментария к задаче
+# 4. Попытка создать комментарий (user НЕ может, нужна роль author)
 curl -X POST http://localhost:3000/comments \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d "{\"text\":\"Great task!\",\"task_id\":\"$TASK_ID\"}"
+# Ответ: 403 Forbidden
+```
+
+### Полный цикл (author регистрирует и создает задачу и комментарий)
+
+```bash
+# 1. Регистрация как author
+curl -X POST http://localhost:3000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"author@example.com","password":"password123","role":"author"}'
+
+# 2. Логин
+AUTHOR_TOKEN=$(curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"author@example.com","password":"password123"}' \
+  | jq -r '.access_token')
+
+# 3. Создание задачи
+TASK_ID=$(curl -X POST http://localhost:3000/tasks \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $AUTHOR_TOKEN" \
+  -d '{"description":"Important task"}' \
+  | jq -r '.id')
+
+# 4. Создание комментария (author может)
+curl -X POST http://localhost:3000/comments \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $AUTHOR_TOKEN" \
+  -d "{\"text\":\"This is my comment\",\"task_id\":\"$TASK_ID\"}"
 
 # 5. Получение всех комментариев к задаче
 curl http://localhost:3000/comments?task_id=$TASK_ID
@@ -338,3 +423,4 @@ npm run test:cov
 - [ ] Более детальная валидация ошибок
 - [ ] Исключение password из JSON ответов (Serialization)
 - [ ] Интеграционные тесты с БД
+- [ ] E2E тесты с реальной БД
